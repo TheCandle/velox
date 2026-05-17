@@ -939,6 +939,13 @@ void Task::recordBatchEndTime() {
 }
 
 void Task::start(uint32_t maxDrivers, uint32_t concurrentSplitGroups) {
+  start(maxDrivers, {}, concurrentSplitGroups);
+}
+
+void Task::start(
+    uint32_t maxDrivers,
+    const std::unordered_map<int32_t, uint32_t>& pipelineMaxDrivers,
+    uint32_t concurrentSplitGroups) {
   facebook::velox::process::ThreadDebugInfo threadDebugInfo{
       queryCtx()->queryId(), taskId_, nullptr};
   facebook::velox::process::ScopedThreadDebugInfo scopedInfo(threadDebugInfo);
@@ -963,7 +970,7 @@ void Task::start(uint32_t maxDrivers, uint32_t concurrentSplitGroups) {
                      << errorMessageLocked();
         return;
       }
-      createDriverFactoriesLocked(maxDrivers);
+      createDriverFactoriesLocked(maxDrivers, pipelineMaxDrivers);
     }
     initializePartitionOutput();
     createAndStartDrivers(concurrentSplitGroups);
@@ -997,6 +1004,12 @@ void Task::checkExecutionMode(ExecutionMode mode) {
 }
 
 void Task::createDriverFactoriesLocked(uint32_t maxDrivers) {
+  createDriverFactoriesLocked(maxDrivers, {});
+}
+
+void Task::createDriverFactoriesLocked(
+    uint32_t maxDrivers,
+    const std::unordered_map<int32_t, uint32_t>& pipelineMaxDrivers) {
   VELOX_CHECK(isRunningLocked());
   VELOX_CHECK(driverFactories_.empty());
 
@@ -1007,6 +1020,23 @@ void Task::createDriverFactoriesLocked(uint32_t maxDrivers) {
       &driverFactories_,
       queryCtx_->queryConfig(),
       maxDrivers);
+
+  for (const auto& [pipelineId, pipelineDrivers] : pipelineMaxDrivers) {
+    VELOX_USER_CHECK_GE(pipelineId, 0, "pipelineId must be >= 0");
+    VELOX_USER_CHECK_GT(pipelineDrivers, 0, "pipeline drivers must be > 0");
+    VELOX_USER_CHECK_LT(
+        pipelineId,
+        driverFactories_.size(),
+        "pipelineId {} out of range [0, {})",
+        pipelineId,
+        driverFactories_.size());
+    auto& factory = driverFactories_[pipelineId];
+    factory->maxDrivers = pipelineDrivers;
+    factory->numDrivers = pipelineDrivers;
+    factory->numTotalDrivers = factory->groupedExecution
+        ? pipelineDrivers * planFragment_.numSplitGroups
+        : pipelineDrivers;
+  }
 
   // Calculates total number of drivers and create pipeline stats.
   for (auto& factory : driverFactories_) {

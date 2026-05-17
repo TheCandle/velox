@@ -191,6 +191,13 @@ class Task : public std::enable_shared_from_this<Task> {
   /// splits groups processed concurrently.
   void start(uint32_t maxDrivers, uint32_t concurrentSplitGroups = 1);
 
+  /// Starts execution with optional per-pipeline max drivers override.
+  /// The map key is pipelineId and value is max drivers for that pipeline.
+  void start(
+      uint32_t maxDrivers,
+      const std::unordered_map<int32_t, uint32_t>& pipelineMaxDrivers,
+      uint32_t concurrentSplitGroups = 1);
+
   /// If this returns true, this Task supports the serial execution API
   /// next().
   bool supportSerialExecutionMode() const;
@@ -834,6 +841,11 @@ class Task : public std::enable_shared_from_this<Task> {
 
   // Creates driver factories.
   void createDriverFactoriesLocked(uint32_t maxDrivers);
+
+  // Creates driver factories with optional per-pipeline max drivers override.
+  void createDriverFactoriesLocked(
+      uint32_t maxDrivers,
+      const std::unordered_map<int32_t, uint32_t>& pipelineMaxDrivers);
 
   // Creates the output buffer in partitioned output buffer manager if needed.
   void initializePartitionOutput();
